@@ -1,0 +1,102 @@
+name: Auto-Generate and Build Guinness Tray 3MF
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  generate-and-build:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Install OpenSCAD and Python
+        run: sudo apt-get update && sudo apt-get install -y openscad python3
+
+      - name: 1. Genera automaticamente il file .scad tramite script
+        run: |
+          python3 -c '
+          scad_content = """
+          /* 
+             Vaschetta Raccogligocce Guinness - Generata automaticamente
+          */
+          $fn = 120;
+
+          diametro_esterno = 135;
+          altezza_totale = 20;
+          spessore_pareti = 2.5;
+          spessore_griglia = 3;
+          profondita_incastro_griglia = 4;
+          larghezza_fessure = 4;
+          distanza_fessure = 8;
+
+          vaschetta_base();
+          translate([0, 0, altezza_totale - spessore_griglia]) griglia_superiore();
+
+          module vaschetta_base() {
+              difference() {
+                  cylinder(h=altezza_totale, d=diametro_esterno);
+                  translate([0, 0, spessore_pareti])
+                      cylinder(h=altezza_totale, d=diametro_esterno - (spessore_pareti*2));
+                  translate([0, 0, altezza_totale - profondita_incastro_griglia])
+                      cylinder(h=profondita_incastro_griglia + 1, d=diametro_esterno - spessore_pareti);
+              }
+              difference() {
+                  translate([0, 0, altezza_totale - profondita_incastro_griglia - 2])
+                      cylinder(h=2, d=diametro_esterno - spessore_pareti);
+                  translate([0, 0, altezza_totale - profondita_incastro_griglia - 3])
+                      cylinder(h=4, d=diametro_esterno - (spessore_pareti*4));
+              }
+          }
+
+          module griglia_superiore() {
+              diametro_griglia = diametro_esterno - spessore_pareti - 0.5;
+              
+              difference() {
+                  cylinder(h=spessore_griglia, d=diametro_griglia);
+                  
+                  for (y = [10 : distanza_fessure : diametro_griglia/2 - 10]) {
+                      translate([0, y, -1]) 
+                          hull() {
+                              translate([-sqrt(pow(diametro_griglia/2 - 5, 2) - pow(y, 2)) + 5, 0, 0]) cylinder(h=spessore_griglia+2, d=larghezza_fessure);
+                              translate([ sqrt(pow(diametro_griglia/2 - 5, 2) - pow(y, 2)) - 5, 0, 0]) cylinder(h=spessore_griglia+2, d=larghezza_fessure);
+                          }
+                  }
+                  
+                  for (y = [-35 : -distanza_fessure : -diametro_griglia/2 + 10]) {
+                      translate([0, y, -1]) 
+                          hull() {
+                              translate([-sqrt(pow(diametro_griglia/2 - 5, 2) - pow(y, 2)) + 5, 0, 0]) cylinder(h=spessore_griglia+2, d=larghezza_fessure);
+                              translate([ sqrt(pow(diametro_griglia/2 - 5, 2) - pow(y, 2)) - 5, 0, 0]) cylinder(h=spessore_griglia+2, d=larghezza_fessure);
+                          }
+                  }
+                  
+                  translate([0, diametro_griglia/2, -1])
+                      cylinder(h=spessore_griglia+2, d=18);
+                      
+                  translate([0, -18, spessore_griglia - 1])
+                      linear_extrude(2)
+                          text("GUINNESS", size=14, font="Times New Roman:style=Bold", halign="center", valign="center");
+              }
+          }
+          """
+          with open("guinness_tray.scad", "w") as f:
+              f.write(scad_content)
+          '
+
+      - name: 2. Compila il .scad in formato .3mf con OpenSCAD
+        run: |
+          mkdir -p output
+          openscad -o output/guinness_tray.3mf guinness_tray.scad
+          cp guinness_tray.scad output/
+
+      - name: 3. Carica il pacchetto finale come Artefatto
+        uses: actions/upload-artifact@v4
+        with:
+          name: guinness-tray-definitivo
+          path: output/
+          
